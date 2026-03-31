@@ -3,27 +3,38 @@ const cors = require("cors");
 const axios = require("axios");
 const csv = require("csvtojson");
 const compression = require("compression");
+const rateLimit = require("express-rate-limit");
 
 const app = express();
 
+// ✅ Middlewares
 app.use(cors());
 app.use(compression());
+app.use(express.json());
+
+// ✅ Rate Limiting
+const limiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 100,
+});
+app.use(limiter);
 
 const PORT = process.env.PORT || 3000;
 
-// 🔗 PUT YOUR GOOGLE SHEET CSV LINK HERE
-const SHEET_URL = "https://docs.google.com/spreadsheets/d/1dpAGLl-d5KVj7JGkoSDpnNqoL0toanPA-fc3uZrmly4/edit?usp=sharing";
+// 🔗 👉 PUT YOUR GOOGLE SHEET CSV LINK HERE
+const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRlHL_s6FMqVznS5JlP6dv6LOoqkWBQukVnzvOmhNPfdXyj5t0t7fW5yONiZWmmTHl4z9ZGPb-94tYp/pub?output=csv";
 
+// ✅ In-memory DB + cache
 let medicines = [];
 let lastFetchTime = 0;
-const CACHE_DURATION = 5 * 60 * 1000; // 5 min
+const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
-// ✅ Fetch & cache sheet data
+// ✅ Load data from Google Sheets
 async function loadData() {
   try {
     const now = Date.now();
 
-    // ⏱ Prevent frequent fetch
+    // ⏱ Avoid frequent fetch
     if (now - lastFetchTime < CACHE_DURATION && medicines.length > 0) {
       return;
     }
@@ -32,17 +43,26 @@ async function loadData() {
 
     const response = await axios.get(SHEET_URL);
 
-    const jsonData = await csv().fromString(response.data);
+    // ✅ FIX: Handle TAB-separated data
+    const jsonData = await csv({
+      delimiter: "\t",
+    }).fromString(response.data);
 
-    medicines = jsonData.map((item) => ({
-      id: item.id,
-      name: item.name,
-      price: parseFloat(item["price(₹)"]) || 0,
-      Is_discontinued: item.Is_discontinued === "TRUE",
-      manufacturer_name: item.manufacturer_name,
-      type: item.type,
-      name_lower: item.name.toLowerCase(),
-    }));
+    // ✅ Clean + map data
+    medicines = jsonData
+      .filter((item) => item.name) // remove empty rows
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        price: parseFloat(item["price(₹)"]) || 0,
+        Is_discontinued: item.Is_discontinued === "TRUE",
+        manufacturer_name: item.manufacturer_name || "",
+        type: item.type || "",
+        pack_size_label: item.pack_size_label || "",
+        short_composition1: item.short_composition1 || "",
+        short_composition2: item.short_composition2 || "",
+        name_lower: (item.name || "").toLowerCase(),
+      }));
 
     lastFetchTime = now;
 
@@ -52,14 +72,20 @@ async function loadData() {
   }
 }
 
-// ✅ Root
+// ✅ Root route
 app.get("/", (req, res) => {
   res.json({
-    message: "🚀 Medicine API (Google Sheet Connected)",
+    message: "🚀 Medicine API is running",
+    endpoints: {
+      all: "/api/medicines",
+      search: "/api/medicines?search=dolo",
+      pagination: "/api/medicines?page=1&limit=10",
+      filter: "/api/medicines?status=false",
+    },
   });
 });
 
-// ✅ API
+// ✅ API Route
 app.get("/api/medicines", async (req, res) => {
   try {
     await loadData();
@@ -72,14 +98,14 @@ app.get("/api/medicines", async (req, res) => {
 
     let filtered = medicines;
 
-    // 🔍 Search
+    // 🔍 Search (name)
     if (search) {
       filtered = filtered.filter((item) =>
         item.name_lower.includes(search)
       );
     }
 
-    // 🔍 Filter
+    // 🔍 Filter discontinued
     if (status !== undefined) {
       const isDiscontinued = status === "true";
       filtered = filtered.filter(
