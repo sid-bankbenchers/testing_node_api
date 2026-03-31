@@ -12,7 +12,7 @@ app.use(compression());
 const PORT = process.env.PORT || 3000;
 
 // 🔗 PUT YOUR GOOGLE SHEET CSV LINK HERE
-const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRlHL_s6FMqVznS5JlP6dv6LOoqkWBQukVnzvOmhNPfdXyj5t0t7fW5yONiZWmmTHl4z9ZGPb-94tYp/pubhtml?gid=490033909&single=true";
+const SHEET_URL = "https://docs.google.com/spreadsheets/d/1dpAGLl-d5KVj7JGkoSDpnNqoL0toanPA-fc3uZrmly4/edit?usp=sharing";
 
 let medicines = [];
 let lastFetchTime = 0;
